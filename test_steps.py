@@ -188,12 +188,66 @@ def fill_checkout(page, first_name, last_name, postal_code, submit=True):
         page.click('[data-test="continue"]')
 
 
-def read_item_total(page):
-    """Read and parse the Item total float from Checkout: Overview."""
-    loc = page.locator('[data-test="subtotal-label"]')
+def read_price_label(page, data_test):
+    """Read and parse a summary money label (subtotal-label, tax-label, total-label)."""
+    loc = page.locator(f'[data-test="{data_test}"]')
     loc.wait_for(state="visible")
     text = loc.inner_text().strip()
     return parse_price(text.split("$")[-1]), text
+
+
+def read_item_total(page):
+    """Read and parse the Item total float from Checkout: Overview."""
+    return read_price_label(page, "subtotal-label")
+
+
+def add_all_to_cart(page):
+    """Add all 6 catalog items to the cart from the inventory page."""
+    wait_for_inventory(page)
+    cards = page.locator('[data-test="inventory-item"]')
+    for i in range(cards.count()):
+        cards.nth(i).locator("button").click()
+
+
+def checkout_to_step_one(page, env, items=("Sauce Labs Backpack",)):
+    """Log in as standard_user, add items (or 'ALL'), open cart, and click Checkout."""
+    login(page, env, user="standard_user", password="secret_sauce")
+    if items == "ALL":
+        add_all_to_cart(page)
+    else:
+        for name in items:
+            add_to_cart(page, name)
+    open_cart(page)
+    go_to_checkout(page)
+
+
+def wait_for_overview(page):
+    """Wait for Checkout: Overview (/checkout-step-two.html) and verify page title."""
+    page.wait_for_url("**/checkout-step-two.html")
+    page.locator('[data-test="finish"]').wait_for(state="visible")
+    title = page.locator('[data-test="title"]').inner_text().strip()
+    assert title == "Checkout: Overview", f"Expected 'Checkout: Overview' title, got '{title}'"
+
+
+def assert_checkout_overview_backpack(page):
+    """Verify Checkout: Overview shows one Sauce Labs Backpack at $29.99."""
+    wait_for_overview(page)
+    items = read_cart_items(page)
+    assert len(items) == 1, f"Expected 1 item on Overview, got {len(items)}: {items}"
+    item = items[0]
+    assert item["name"] == "Sauce Labs Backpack" and item["qty"] == 1 and item["price"] == 29.99, (
+        f"Expected 1 Sauce Labs Backpack at $29.99, got {item}"
+    )
+    return f"'Checkout: Overview' at {page.url} with 1 {item['name']} at {item['price_text']}"
+
+
+def assert_checkout_step_one_error(page, expected_err):
+    """Verify user stays on /checkout-step-one.html with the expected error message."""
+    assert "/checkout-step-one.html" in page.url, (
+        f"Expected to stay on /checkout-step-one.html, got '{page.url}'"
+    )
+    _, actual = assert_login_error(page, expected_err)
+    return f"Stayed on {page.url} with '{actual}'"
 
 
 # =============================================================================
@@ -976,3 +1030,347 @@ def tc_060(page, env):
     expected_err = "Epic sadface: You can only access '/cart.html' when you are logged in."
     _, actual = assert_login_error(page, expected_err)
     return f"Blocked signed-out /cart.html access with error: {actual}"
+
+
+# =============================================================================
+# Batch 4: Checkout (TC_061 - TC_090)
+# =============================================================================
+
+def tc_061(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_062(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "", "Lee", "600001")
+    return assert_checkout_step_one_error(page, "Error: First Name is required")
+
+
+def tc_063(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "", "600001")
+    return assert_checkout_step_one_error(page, "Error: Last Name is required")
+
+
+def tc_064(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "")
+    return assert_checkout_step_one_error(page, "Error: Postal Code is required")
+
+
+def tc_065(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "", "", "")
+    return assert_checkout_step_one_error(page, "Error: First Name is required")
+
+
+def tc_066(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "", "", "600001")
+    return assert_checkout_step_one_error(page, "Error: First Name is required")
+
+
+def tc_067(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "", "")
+    return assert_checkout_step_one_error(page, "Error: Last Name is required")
+
+
+def tc_068(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "", "Lee", "")
+    return assert_checkout_step_one_error(page, "Error: First Name is required")
+
+
+def tc_069(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001", submit=False)
+    page.fill('[data-test="postalCode"]', "")
+    page.click('[data-test="continue"]')
+    msg = assert_checkout_step_one_error(page, "Error: Postal Code is required")
+    first_val = page.locator('[data-test="firstName"]').input_value()
+    last_val = page.locator('[data-test="lastName"]').input_value()
+    assert first_val == "Ada", f"Expected First Name 'Ada' to remain, got '{first_val}'"
+    assert last_val == "Lee", f"Expected Last Name 'Lee' to remain, got '{last_val}'"
+    return f"{msg}; First Name='{first_val}', Last Name='{last_val}' remained"
+
+
+def tc_070(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "", "", "", submit=True)
+    _, first_err = assert_login_error(page, "Error: First Name is required")
+    page.fill('[data-test="firstName"]', "Ada")
+    page.click('[data-test="continue"]')
+    _, second_err = assert_login_error(page, "Error: Last Name is required")
+    return f"Error changed from '{first_err}' to '{second_err}'"
+
+
+def tc_071(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Anne-Marie", "O\u2019Neil", "600001", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "600001", f"Expected postal code '600001', got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_072(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "123", "456", "789", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "789", f"Expected postal code '789', got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_073(page, env):
+    checkout_to_step_one(page, env)
+    long_zip = "7" * 500
+    fill_checkout(page, "A" * 500, "B" * 500, long_zip, submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == long_zip, f"Expected 500-char postal code, got length {len(zip_val)}"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_074(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "   ", "   ", "   ", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "   ", f"Expected 3-space postal code, got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_075(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "A", "L", "1", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "1", f"Expected postal code '1', got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_076(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "01234", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "01234", f"Expected postal code '01234' before submission, got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    summary = assert_checkout_overview_backpack(page)
+    return f"Postal code displayed '{zip_val}' before submit; {summary}"
+
+
+def tc_077(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "SW1A 1AA", submit=False)
+    zip_val = page.locator('[data-test="postalCode"]').input_value()
+    assert zip_val == "SW1A 1AA", f"Expected postal code 'SW1A 1AA', got '{zip_val}'"
+    page.click('[data-test="continue"]')
+    return assert_checkout_overview_backpack(page)
+
+
+def tc_078(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001", submit=False)
+    page.locator('[data-test="cancel"]').click()
+    page.wait_for_url("**/cart.html")
+    page.locator('[data-test="checkout"]').wait_for(state="visible")
+    title = page.locator('[data-test="title"]').inner_text().strip()
+    assert title == "Your Cart", f"Expected 'Your Cart' title, got '{title}'"
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 1 and items[0]["name"] == "Sauce Labs Backpack" and items[0]["price"] == 29.99, (
+        f"Expected 1 Backpack at $29.99 in cart, got {items}"
+    )
+    assert badge == 1, f"Expected cart badge 1, got {badge}"
+    return f"Returned to {page.url} with 1 Backpack at $29.99 and badge = {badge}"
+
+
+def tc_079(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    items = read_cart_items(page)
+    assert len(items) == 1 and items[0]["name"] == "Sauce Labs Backpack", (
+        f"Expected 1 Backpack listed, got {items}"
+    )
+    item_total, total_text = read_item_total(page)
+    assert item_total == 29.99, f"Expected Item total $29.99, got '{total_text}'"
+    return f"One Backpack listed; {total_text}"
+
+
+def tc_080(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Backpack", "Sauce Labs Bike Light"))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    items = read_cart_items(page)
+    expected_sum = round(sum(it["price"] for it in items), 2)
+    item_total, total_text = read_item_total(page)
+    assert expected_sum == 39.98, f"Expected sum of item prices $39.98, got ${expected_sum:.2f}"
+    assert item_total == expected_sum, f"Expected '{total_text}' to equal ${expected_sum:.2f}"
+    assert total_text == "Item total: $39.98", f"Expected 'Item total: $39.98', got '{total_text}'"
+    return f"Sum = ${expected_sum:.2f}; page shows '{total_text}'"
+
+
+def tc_081(page, env):
+    checkout_to_step_one(page, env, items="ALL")
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    items = read_cart_items(page)
+    assert len(items) == 6, f"Expected 6 rows on Overview, got {len(items)}"
+    assert all(it["qty"] == 1 for it in items), (
+        f"Expected quantity 1 for all 6 rows, got {[it['qty'] for it in items]}"
+    )
+    expected_sum = round(sum(it["price"] for it in items), 2)
+    item_total, total_text = read_item_total(page)
+    assert expected_sum == 129.94 and item_total == 129.94, (
+        f"Expected Item total $129.94 (sum=${expected_sum:.2f}), got '{total_text}'"
+    )
+    return f"6 rows at qty 1; {total_text}"
+
+
+def tc_082(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    tax, tax_text = read_price_label(page, "tax-label")
+    assert tax == 2.40, f"Expected Tax $2.40, got '{tax_text}'"
+    return tax_text
+
+
+def tc_083(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Backpack", "Sauce Labs Bike Light"))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    item_total, item_text = read_item_total(page)
+    tax, tax_text = read_price_label(page, "tax-label")
+    total, total_text = read_price_label(page, "total-label")
+    assert item_total == 39.98, f"Expected Item total $39.98, got '{item_text}'"
+    assert tax == 3.20, f"Expected Tax $3.20, got '{tax_text}'"
+    assert total == 43.18, f"Expected Total $43.18, got '{total_text}'"
+    assert round(item_total + tax, 2) == total, (
+        f"Expected {item_total:.2f} + {tax:.2f} == {total:.2f}"
+    )
+    return f"{item_text}; {tax_text}; {total_text}"
+
+
+def tc_084(page, env):
+    checkout_to_step_one(page, env, items="ALL")
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    item_total, item_text = read_item_total(page)
+    tax, tax_text = read_price_label(page, "tax-label")
+    total, total_text = read_price_label(page, "total-label")
+    assert item_total == 129.94, f"Expected Item total $129.94, got '{item_text}'"
+    assert tax == 10.40, f"Expected Tax $10.40, got '{tax_text}'"
+    assert total == 140.34, f"Expected Total $140.34, got '{total_text}'"
+    assert round(item_total + tax, 2) == total, (
+        f"Expected {item_total:.2f} + {tax:.2f} == {total:.2f}"
+    )
+    return f"{item_text}; {tax_text}; {total_text}"
+
+
+def tc_085(page, env):
+    checkout_to_step_one(
+        page, env, items=("Sauce Labs Bolt T-Shirt", "Test.allTheThings() T-Shirt (Red)")
+    )
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    items = read_cart_items(page)
+    names = [it["name"] for it in items]
+    assert names == ["Sauce Labs Bolt T-Shirt", "Test.allTheThings() T-Shirt (Red)"], (
+        f"Expected both $15.99 shirts once each, got {names}"
+    )
+    assert all(it["price"] == 15.99 and it["qty"] == 1 for it in items), (
+        f"Expected both shirts qty 1 at $15.99, got {items}"
+    )
+    item_total, total_text = read_item_total(page)
+    assert item_total == 31.98, f"Expected Item total $31.98, got '{total_text}'"
+    return f"Both $15.99 shirts listed once each; {total_text}"
+
+
+def tc_086(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Bike Light",))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    pay_loc = page.locator('[data-test="payment-info-value"]')
+    ship_loc = page.locator('[data-test="shipping-info-value"]')
+    pay_loc.wait_for(state="visible")
+    ship_loc.wait_for(state="visible")
+    payment = pay_loc.inner_text().strip()
+    shipping = ship_loc.inner_text().strip()
+    assert payment == "SauceCard #31337", f"Expected 'SauceCard #31337', got '{payment}'"
+    assert shipping == "Free Pony Express Delivery!", (
+        f"Expected 'Free Pony Express Delivery!', got '{shipping}'"
+    )
+    return f"Payment: '{payment}'; Shipping: '{shipping}'"
+
+
+def tc_087(page, env):
+    checkout_to_step_one(page, env)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    page.locator('[data-test="finish"]').click()
+    page.wait_for_url("**/checkout-complete.html")
+    header_loc = page.locator('[data-test="complete-header"]')
+    header_loc.wait_for(state="visible")
+    title = page.locator('[data-test="title"]').inner_text().strip()
+    header = header_loc.inner_text().strip()
+    assert "/checkout-complete.html" in page.url, f"Expected /checkout-complete.html, got '{page.url}'"
+    assert title == "Checkout: Complete!", f"Expected 'Checkout: Complete!', got '{title}'"
+    assert header == "Thank you for your order!", f"Expected 'Thank you for your order!', got '{header}'"
+    return f"{page.url} shows '{title}' and '{header}'"
+
+
+def tc_088(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Backpack", "Sauce Labs Bike Light"))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    page.locator('[data-test="finish"]').click()
+    page.wait_for_url("**/checkout-complete.html")
+    page.locator('[data-test="back-to-products"]').click()
+    wait_for_inventory(page)
+    badge = get_cart_badge(page)
+    assert badge == 0, f"Expected no cart badge after completing order, got {badge}"
+    open_cart(page)
+    items = read_cart_items(page)
+    assert len(items) == 0, f"Expected 0 product rows in cart after completion, got {len(items)}"
+    return "Returned to Products with no badge; Your Cart has 0 product rows"
+
+
+def tc_089(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Onesie",))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    page.locator('[data-test="cancel"]').click()
+    wait_for_inventory(page)
+    assert "/inventory.html" in page.url, f"Expected /inventory.html, got '{page.url}'"
+    badge = get_cart_badge(page)
+    assert badge == 1, f"Expected badge 1 after cancelling overview, got {badge}"
+    btn_text = product_card(page, "Sauce Labs Onesie").locator("button").inner_text().strip()
+    assert btn_text == "Remove", f"Expected Onesie to still show 'Remove', got '{btn_text}'"
+    return f"Cancelled to {page.url}; badge = {badge}; Onesie shows '{btn_text}'"
+
+
+def tc_090(page, env):
+    checkout_to_step_one(page, env, items=("Sauce Labs Backpack", "Sauce Labs Bike Light"))
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    page.locator('[data-test="cancel"]').click()
+    wait_for_inventory(page)
+    assert page.locator('[data-test="complete-header"]').count() == 0, (
+        "Unexpected order completion header after Cancel"
+    )
+    assert "thank you for your order" not in page.locator("body").inner_text().lower(), (
+        "Unexpected 'Thank you for your order!' text after Cancel"
+    )
+    open_cart(page)
+    items = read_cart_items(page)
+    assert [(it["name"], it["qty"]) for it in items] == [
+        ("Sauce Labs Backpack", 1),
+        ("Sauce Labs Bike Light", 1),
+    ], f"Expected Backpack and Bike Light with qty 1 each, got {items}"
+    return "No order completion message appeared; cart retained Backpack and Bike Light (qty 1 each)"
