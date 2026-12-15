@@ -1403,10 +1403,10 @@ def tc_091(page, env):
     wait_for_inventory(page)
     open_menu(page)
     links = get_menu_links(page)
-    assert len(links) == 4, f"Expected 4 menu links, got {len(links)}: {links}"
+    assert len(links) == 5, f"Expected 5 menu links, got {len(links)}: {links}"
     close_menu(page)
     summary = assert_products_page(page)
-    return f"Menu opened with 4 links {links} then closed; {summary}"
+    return f"Menu opened with 5 links {links} then closed; {summary}"
 
 
 def tc_092(page, env):
@@ -1414,11 +1414,18 @@ def tc_092(page, env):
     open_product(page, "Sauce Labs Backpack")
     open_menu(page)
     links = get_menu_links(page)
-    expected_links = ["All Items", "About", "Logout", "Reset App State"]
+    expected_links = ["All Items", "Dynamic Catalog", "About", "Logout", "Reset App State"]
     assert links == expected_links, f"Expected menu links {expected_links}, got {links}"
+    menu = page.locator(".bm-item-list")
+    menu.locator("a", has_text="Dynamic Catalog").click()
+    sub_links = ["Lazy Load", "Spinner", "Slider"]
+    for sub in sub_links:
+        sub_loc = menu.get_by_text(sub, exact=True)
+        sub_loc.wait_for(state="visible", timeout=5000)
+        assert sub_loc.is_visible(), f"Expected submenu link '{sub}' to be visible under Dynamic Catalog"
     page.locator('[data-test="inventory-sidebar-link"]').click()
     summary = assert_products_page(page)
-    return f"Menu links matched {links}; All Items opened {summary}"
+    return f"Menu links matched {links} with sub-links {sub_links}; All Items opened {summary}"
 
 
 def tc_093(page, env):
