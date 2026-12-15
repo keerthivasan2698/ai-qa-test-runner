@@ -14,3 +14,11 @@
 - Proves the assertion really checks the value (not a fake pass)
 - Restored with: git checkout -- test_steps.py
 - Test structure: do the steps → read the screen → assert against expected → return actual
+
+## Batch 5 – Menu & known issues (final)
+- First full run: 98/100 – TC_091/TC_092 failed
+- Investigated: live app added a new "Dynamic Catalog" submenu (Lazy Load, Spinner, Slider)
+- Verified manually in browser, updated test cases to v1.1, kept assertions honest
+- Lesson: a failing test is not always a bug – it can mean the requirement changed
+- Lesson: verify file changes with a command, not assumption (Excel edit hadn't saved)
+- Final: 100/100 pass
