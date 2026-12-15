@@ -10,7 +10,8 @@
 
 ## Demo: end-to-end order (TC_087)
 
-VIDEO_PLACEHOLDER
+[TC_087_end_to_end_order.webm](https://github.com/user-attachments/assets/0c8d4c28-178f-4ee0-8469-3548a555838c)
+
 
 *Login → add to cart → checkout → overview → "Thank you for your order!" Recorded automatically by the runner in 1920×1080.*
 
