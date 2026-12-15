@@ -21,6 +21,7 @@ def login(page, env, user=None, password=None):
 def wait_for_inventory(page, timeout=5000):
     """Wait until /inventory.html and its product cards are rendered."""
     page.wait_for_url("**/inventory.html", timeout=timeout)
+    page.locator('[data-test="product-sort-container"]').wait_for(state="visible", timeout=timeout)
     page.locator('[data-test="inventory-item"]').first.wait_for(state="visible", timeout=timeout)
 
 
@@ -111,6 +112,7 @@ def open_cart(page):
     """Navigate to Your Cart via the header shopping cart icon."""
     page.locator('[data-test="shopping-cart-link"]').click()
     page.wait_for_url("**/cart.html")
+    page.locator('[data-test="checkout"]').wait_for(state="visible")
     title = page.locator('[data-test="title"]').inner_text().strip()
     assert title == "Your Cart", f"Expected 'Your Cart' page title, got '{title}'"
 
@@ -145,6 +147,53 @@ def assert_product_detail(page, expected_id, expected_name, expected_price):
         f"Expected price ${expected_price:.2f}, got {price_text}"
     )
     return name, price_text
+
+
+def remove_from_inventory(page, name):
+    """Click 'Remove' on the named product card on the inventory page."""
+    wait_for_inventory(page)
+    btn = product_card(page, name).locator("button")
+    btn_text = btn.inner_text().strip()
+    assert btn_text == "Remove", f"Expected 'Remove' button for '{name}', got '{btn_text}'"
+    btn.click()
+
+
+def remove_from_cart(page, name):
+    """Click 'Remove' on the named item inside Your Cart."""
+    btn = product_card(page, name).locator("button")
+    btn_text = btn.inner_text().strip()
+    assert btn_text == "Remove", f"Expected 'Remove' button in cart for '{name}', got '{btn_text}'"
+    btn.click()
+
+
+def continue_shopping(page):
+    """Click Continue Shopping in the cart and wait for inventory."""
+    page.locator('[data-test="continue-shopping"]').click()
+    wait_for_inventory(page)
+
+
+def go_to_checkout(page):
+    """Click Checkout from Your Cart and wait for Checkout: Your Information."""
+    page.locator('[data-test="checkout"]').click()
+    page.wait_for_url("**/checkout-step-one.html")
+    page.locator('[data-test="firstName"]').wait_for(state="visible")
+
+
+def fill_checkout(page, first_name, last_name, postal_code, submit=True):
+    """Fill Checkout: Your Information fields and optionally click Continue."""
+    page.fill('[data-test="firstName"]', first_name)
+    page.fill('[data-test="lastName"]', last_name)
+    page.fill('[data-test="postalCode"]', postal_code)
+    if submit:
+        page.click('[data-test="continue"]')
+
+
+def read_item_total(page):
+    """Read and parse the Item total float from Checkout: Overview."""
+    loc = page.locator('[data-test="subtotal-label"]')
+    loc.wait_for(state="visible")
+    text = loc.inner_text().strip()
+    return parse_price(text.split("$")[-1]), text
 
 
 # =============================================================================
@@ -635,3 +684,295 @@ def tc_042(page, env):
         f"Expected only Sauce Labs Bolt T-Shirt at $15.99, got {item}"
     )
     return f"Only {item['name']} remains at {item['price_text']}; badge = {badge}"
+
+
+# =============================================================================
+# Batch 3: Cart (TC_043 - TC_060)
+# =============================================================================
+
+def tc_043(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 1, f"Expected 1 item in cart, got {len(items)}: {items}"
+    item = items[0]
+    assert item["name"] == "Sauce Labs Backpack" and item["qty"] == 1 and item["price"] == 29.99, (
+        f"Expected 1 Sauce Labs Backpack at $29.99, got {item}"
+    )
+    assert badge == 1, f"Expected cart badge 1, got {badge}"
+    return f"Your Cart shows {item['qty']} {item['name']} at {item['price_text']}; badge = {badge}"
+
+
+def tc_044(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    cards = page.locator('[data-test="inventory-item"]')
+    for i in range(cards.count()):
+        cards.nth(i).locator("button").click()
+    badge = get_cart_badge(page)
+    assert badge == 6, f"Expected cart badge 6, got {badge}"
+    open_cart(page)
+    items = read_cart_items(page)
+    names = [it["name"] for it in items]
+    assert len(items) == 6 and len(set(names)) == 6, (
+        f"Expected 6 distinct cart rows, got {len(items)}: {names}"
+    )
+    assert all(it["qty"] == 1 for it in items), (
+        f"Expected quantity 1 for all rows, got {[it['qty'] for it in items]}"
+    )
+    return f"Badge = {badge}; cart contains 6 distinct items with quantity 1 each"
+
+
+def tc_045(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    add_to_cart(page, "Sauce Labs Bike Light")
+    remove_from_inventory(page, "Sauce Labs Backpack")
+    open_cart(page)
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 1, f"Expected 1 item in cart, got {len(items)}: {items}"
+    item = items[0]
+    assert item["name"] == "Sauce Labs Bike Light" and item["price"] == 9.99, (
+        f"Expected only Sauce Labs Bike Light at $9.99, got {item}"
+    )
+    assert badge == 1, f"Expected cart badge 1, got {badge}"
+    return f"Only {item['name']} remains at {item['price_text']}; badge = {badge}"
+
+
+def tc_046(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Onesie")
+    add_to_cart(page, "Sauce Labs Fleece Jacket")
+    open_cart(page)
+    remove_from_cart(page, "Sauce Labs Onesie")
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 1, f"Expected 1 item in cart, got {len(items)}: {items}"
+    item = items[0]
+    assert item["name"] == "Sauce Labs Fleece Jacket" and item["price"] == 49.99, (
+        f"Expected only Sauce Labs Fleece Jacket at $49.99, got {item}"
+    )
+    assert badge == 1, f"Expected cart badge 1, got {badge}"
+    return f"Only {item['name']} remains at {item['price_text']}; badge = {badge}"
+
+
+def tc_047(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    badges = []
+    for name in ("Sauce Labs Bike Light", "Sauce Labs Onesie", "Sauce Labs Backpack"):
+        add_to_cart(page, name)
+        badges.append(get_cart_badge(page))
+    assert badges == [1, 2, 3], f"Expected badge sequence [1, 2, 3], got {badges}"
+    return f"Badge incremented sequentially: {badges}"
+
+
+def tc_048(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Bolt T-Shirt")
+    open_cart(page)
+    continue_shopping(page)
+    assert "/inventory.html" in page.url, f"Expected /inventory.html, got '{page.url}'"
+    badge = get_cart_badge(page)
+    assert badge == 1, f"Expected badge 1, got {badge}"
+    btn_text = product_card(page, "Sauce Labs Bolt T-Shirt").locator("button").inner_text().strip()
+    assert btn_text == "Remove", f"Expected 'Remove' on Bolt T-Shirt, got '{btn_text}'"
+    return f"Returned to {page.url}; badge = {badge}; Bolt T-Shirt button shows '{btn_text}'"
+
+
+def tc_049(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    catalog_price_text = product_card(page, "Sauce Labs Fleece Jacket").locator(
+        '[data-test="inventory-item-price"]'
+    ).inner_text().strip()
+    catalog_price = parse_price(catalog_price_text)
+    add_to_cart(page, "Sauce Labs Fleece Jacket")
+    open_cart(page)
+    items = read_cart_items(page)
+    assert len(items) == 1, f"Expected 1 item in cart, got {len(items)}"
+    item = items[0]
+    assert catalog_price == 49.99 and item["price"] == 49.99, (
+        f"Expected both prices $49.99, got catalog={catalog_price_text}, cart={item['price_text']}"
+    )
+    assert item["qty"] == 1, f"Expected cart quantity 1, got {item['qty']}"
+    return f"Catalog price {catalog_price_text} matches cart price {item['price_text']} with qty {item['qty']}"
+
+
+def tc_050(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    open_cart(page)
+    assert "/cart.html" in page.url, f"Expected /cart.html, got '{page.url}'"
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 0, f"Expected 0 product rows in empty cart, got {len(items)}"
+    assert badge == 0, f"Expected no cart badge, got {badge}"
+    return f"Your Cart at {page.url} has 0 rows and no badge"
+
+
+def tc_051(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Onesie")
+    open_cart(page)
+    remove_from_cart(page, "Sauce Labs Onesie")
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    remove_btns = page.locator('button:has-text("Remove")').count()
+    assert len(items) == 0, f"Expected 0 rows after removing last item, got {len(items)}"
+    assert badge == 0, f"Expected no badge after removing last item, got {badge}"
+    assert remove_btns == 0, f"Expected 0 Remove buttons, got {remove_btns}"
+    return "Last cart row disappeared; no badge or Remove button remains"
+
+
+def tc_052(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    add_to_cart(page, "Sauce Labs Onesie")
+    open_cart(page)
+    page.reload()
+    page.locator('[data-test="title"]').wait_for(state="visible")
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    names = [it["name"] for it in items]
+    assert names == ["Sauce Labs Backpack", "Sauce Labs Onesie"], (
+        f"Expected ['Sauce Labs Backpack', 'Sauce Labs Onesie'], got {names}"
+    )
+    assert all(it["qty"] == 1 for it in items), (
+        f"Expected qty 1 for both rows, got {[it['qty'] for it in items]}"
+    )
+    assert badge == 2, f"Expected badge 2, got {badge}"
+    return f"After reload, both rows persisted with qty 1 each and badge = {badge}"
+
+
+def tc_053(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Bike Light")
+    open_cart(page)
+    continue_shopping(page)
+    open_product(page, "Sauce Labs Backpack")
+    open_cart(page)
+    items = read_cart_items(page)
+    assert len(items) == 1, f"Expected 1 item in cart, got {len(items)}: {items}"
+    item = items[0]
+    assert item["name"] == "Sauce Labs Bike Light" and item["qty"] == 1 and item["price"] == 9.99, (
+        f"Expected only Sauce Labs Bike Light qty 1 at $9.99, got {item}"
+    )
+    return f"Cart contains only {item['name']} (qty {item['qty']}, {item['price_text']})"
+
+
+def tc_054(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    remove_from_cart(page, "Sauce Labs Backpack")
+    continue_shopping(page)
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    items = read_cart_items(page)
+    badge = get_cart_badge(page)
+    assert len(items) == 1, f"Expected 1 Backpack row, got {len(items)}: {items}"
+    assert items[0]["name"] == "Sauce Labs Backpack" and items[0]["qty"] == 1, (
+        f"Expected Sauce Labs Backpack qty 1, got {items[0]}"
+    )
+    assert badge == 1, f"Expected badge 1, got {badge}"
+    return f"Re-added {items[0]['name']} appears once with qty {items[0]['qty']} and badge = {badge}"
+
+
+def tc_055(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    cards = page.locator('[data-test="inventory-item"]')
+    for i in range(cards.count()):
+        cards.nth(i).locator("button").click()
+    open_cart(page)
+
+    badges = []
+    for _ in range(6):
+        page.locator('[data-test="inventory-item"]').first.locator("button").click()
+        badges.append(get_cart_badge(page))
+
+    assert badges == [5, 4, 3, 2, 1, 0], f"Expected badge sequence [5, 4, 3, 2, 1, 0], got {badges}"
+    remaining = len(read_cart_items(page))
+    assert remaining == 0, f"Expected 0 remaining rows, got {remaining}"
+    return f"Badge decremented through [5, 4, 3, 2, 1] then disappeared; {remaining} rows remain"
+
+
+def tc_056(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Onesie")
+    open_cart(page)
+    continue_shopping(page)
+    items = get_inventory_items(page)
+    onesie_btns = [it["button_text"] for it in items if it["name"] == "Sauce Labs Onesie"]
+    other_btns = [it["button_text"] for it in items if it["name"] != "Sauce Labs Onesie"]
+    assert onesie_btns == ["Remove"], f"Expected Onesie button ['Remove'], got {onesie_btns}"
+    assert other_btns == ["Add to cart"] * 5, (
+        f"Expected 5 other cards to show 'Add to cart', got {other_btns}"
+    )
+    badge = get_cart_badge(page)
+    assert badge == 1, f"Expected badge 1, got {badge}"
+    return "Onesie shows Remove only; 5 other cards show Add to cart; badge = 1"
+
+
+def tc_057(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Bike Light")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    remove_from_cart(page, "Sauce Labs Bike Light")
+    page.reload()
+    page.locator('[data-test="title"]').wait_for(state="visible")
+    items = read_cart_items(page)
+    assert len(items) == 1, f"Expected 1 item after reload, got {len(items)}: {items}"
+    assert items[0]["name"] == "Sauce Labs Backpack" and items[0]["qty"] == 1, (
+        f"Expected exactly 1 Sauce Labs Backpack, got {items[0]}"
+    )
+    return "Bike Light stayed absent after reload; 1 Sauce Labs Backpack remained"
+
+
+def tc_058(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Fleece Jacket")
+    add_to_cart(page, "Sauce Labs Onesie")
+    open_cart(page)
+    remove_from_cart(page, "Sauce Labs Fleece Jacket")
+    go_to_checkout(page)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    page.wait_for_url("**/checkout-step-two.html")
+    item_total, total_text = read_item_total(page)
+    items = read_cart_items(page)
+    assert len(items) == 1 and items[0]["name"] == "Sauce Labs Onesie", (
+        f"Expected Overview to list only Sauce Labs Onesie, got {items}"
+    )
+    assert item_total == 7.99, f"Expected Item total $7.99, got '{total_text}'"
+    return f"Overview lists only {items[0]['name']}; {total_text}"
+
+
+def tc_059(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    qty_loc = page.locator('[data-test="item-quantity"]')
+    qty_loc.click()
+    page.keyboard.type("9")
+    editor_count = page.locator("input, textarea").count()
+    assert editor_count == 0, f"Expected no input/textarea quantity editor on cart page, found {editor_count}"
+    qty = int(qty_loc.inner_text().strip())
+    badge = get_cart_badge(page)
+    assert qty == 1, f"Expected quantity to remain 1, got {qty}"
+    assert badge == 1, f"Expected badge to remain 1, got {badge}"
+    return f"No quantity editor opened; quantity = {qty}; badge = {badge}"
+
+
+def tc_060(page, env):
+    page.goto(env["QA_URL"])
+    base_url = env["QA_URL"].rstrip("/")
+    page.goto(f"{base_url}/cart.html")
+    login_btn = page.locator('[data-test="login-button"]')
+    assert login_btn.is_visible(), "Expected login form when accessing /cart.html logged out"
+    expected_err = "Epic sadface: You can only access '/cart.html' when you are logged in."
+    _, actual = assert_login_error(page, expected_err)
+    return f"Blocked signed-out /cart.html access with error: {actual}"
