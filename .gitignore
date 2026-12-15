@@ -1,0 +1,17 @@
+# secrets - never push
+.env
+
+# python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# temp
+videos/_tmp/
+~$*.xlsx
+# generated test output (curated copies go in showcase/ later)
+screenshots/
+videos/
+test-report.xlsx
+smoke.xlsx
