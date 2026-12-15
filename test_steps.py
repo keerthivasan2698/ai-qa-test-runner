@@ -250,6 +250,24 @@ def assert_checkout_step_one_error(page, expected_err):
     return f"Stayed on {page.url} with '{actual}'"
 
 
+def open_menu(page):
+    """Open the burger side menu and wait for menu links to become visible."""
+    page.locator("#react-burger-menu-btn").click()
+    page.locator('[data-test="logout-sidebar-link"]').wait_for(state="visible")
+
+
+def close_menu(page):
+    """Close the burger side menu and wait for menu links to hide."""
+    page.locator("#react-burger-cross-btn").click()
+    page.locator('[data-test="logout-sidebar-link"]').wait_for(state="hidden")
+
+
+def get_menu_links(page):
+    """Return ordered list of visible link labels in the burger menu."""
+    links = page.locator(".bm-item-list a")
+    return [links.nth(i).inner_text().strip() for i in range(links.count())]
+
+
 # =============================================================================
 # Batch 1: Login (TC_001 - TC_018)
 # =============================================================================
@@ -1374,3 +1392,181 @@ def tc_090(page, env):
         ("Sauce Labs Bike Light", 1),
     ], f"Expected Backpack and Bike Light with qty 1 each, got {items}"
     return "No order completion message appeared; cart retained Backpack and Bike Light (qty 1 each)"
+
+
+# =============================================================================
+# Batch 5: Menu & logout + Known issues (TC_091 - TC_100)
+# =============================================================================
+
+def tc_091(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    open_menu(page)
+    links = get_menu_links(page)
+    assert len(links) == 4, f"Expected 4 menu links, got {len(links)}: {links}"
+    close_menu(page)
+    summary = assert_products_page(page)
+    return f"Menu opened with 4 links {links} then closed; {summary}"
+
+
+def tc_092(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    open_product(page, "Sauce Labs Backpack")
+    open_menu(page)
+    links = get_menu_links(page)
+    expected_links = ["All Items", "About", "Logout", "Reset App State"]
+    assert links == expected_links, f"Expected menu links {expected_links}, got {links}"
+    page.locator('[data-test="inventory-sidebar-link"]').click()
+    summary = assert_products_page(page)
+    return f"Menu links matched {links}; All Items opened {summary}"
+
+
+def tc_093(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    open_menu(page)
+    about_link = page.locator('[data-test="about-sidebar-link"]')
+    href = about_link.get_attribute("href") or ""
+    assert href.rstrip("/") == "https://saucelabs.com", (
+        f"Expected About href 'https://saucelabs.com' (trailing slash optional), got '{href}'"
+    )
+    return f"About link href points to '{href}'"
+
+
+def tc_094(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    open_menu(page)
+    page.locator('[data-test="logout-sidebar-link"]').click()
+    page.locator('[data-test="login-button"]').wait_for(state="visible")
+    assert page.locator('[data-test="username"]').is_visible(), "Expected Username field visible after logout"
+    assert page.locator('[data-test="password"]').is_visible(), "Expected Password field visible after logout"
+    assert page.locator('[data-test="login-button"]').is_visible(), "Expected Login button visible after logout"
+    card_count = page.locator('[data-test="inventory-item"]').count()
+    assert card_count == 0, f"Expected 0 product cards after logout, got {card_count}"
+    assert page.url.rstrip("/") == env["QA_URL"].rstrip("/"), (
+        f"Expected login URL '{env['QA_URL']}', got '{page.url}'"
+    )
+    return f"Logged out to {page.url}; login controls visible and {card_count} product cards"
+
+
+def tc_095(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
+    open_menu(page)
+    page.locator('[data-test="logout-sidebar-link"]').click()
+    page.locator('[data-test="login-button"]').wait_for(state="visible")
+    page.go_back()
+    page.locator('[data-test="login-button"]').wait_for(state="visible")
+    card_count = page.locator('[data-test="inventory-item"]').count()
+    assert page.locator('[data-test="username"]').is_visible(), "Expected login form visible after Back"
+    assert card_count == 0, f"Expected 0 product cards after Back from logout, got {card_count}"
+    return f"Browser Back stayed blocked at {page.url} with login form and {card_count} product cards"
+
+
+def tc_096(page, env):
+    login(page, env, user="standard_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    add_to_cart(page, "Sauce Labs Onesie")
+    assert get_cart_badge(page) == 2, f"Expected badge 2 before reset, got {get_cart_badge(page)}"
+    open_menu(page)
+    page.locator('[data-test="reset-sidebar-link"]').click()
+    close_menu(page)
+    badge = get_cart_badge(page)
+    assert badge == 0, f"Expected cart badge to disappear after Reset App State, got {badge}"
+    open_cart(page)
+    items = read_cart_items(page)
+    assert len(items) == 0, f"Expected 0 cart rows after Reset App State, got {len(items)}"
+    return "Reset App State cleared badge and cart (0 product rows)"
+
+
+def tc_097(page, env):
+    login(page, env, user="problem_user", password="secret_sauce")
+    wait_for_inventory(page)
+    page.wait_for_function(
+        "() => { const imgs = document.querySelectorAll('img.inventory_item_img'); return imgs.length === 6 && Array.from(imgs).every(i => i.complete && i.naturalWidth > 0); }"
+    )
+    cards = page.locator('[data-test="inventory-item"]')
+    assert cards.count() == 6, f"Expected 6 product cards, got {cards.count()}"
+    names = []
+    srcs = []
+    for i in range(6):
+        card = cards.nth(i)
+        names.append(card.locator('[data-test="inventory-item-name"]').inner_text().strip())
+        srcs.append(card.locator("img.inventory_item_img").get_attribute("src") or "")
+    assert all(srcs), f"Expected non-empty src on all 6 images, got {srcs}"
+    assert "Sauce Labs Backpack" in names and "Sauce Labs Bike Light" in names, (
+        f"Expected Backpack and Bike Light in catalog, got {names}"
+    )
+    assert len(set(srcs)) == 1, (
+        f"Expected all 6 cards to share 1 identical broken image src, got {len(set(srcs))}: {srcs}"
+    )
+    return f"Reproduced bug: all 6 cards (including Backpack & Bike Light) repeat src '{srcs[0]}'"
+
+
+def tc_098(page, env):
+    login(page, env, user="error_user", password="secret_sauce")
+    wait_for_inventory(page)
+    dialog_messages = []
+
+    def _handle_dialog(dialog):
+        dialog_messages.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", _handle_dialog)
+    select_sort(page, "Name (Z to A)")
+    assert len(dialog_messages) == 1, f"Expected 1 browser alert dialog, got {len(dialog_messages)}"
+    expected_alert = "Sorting is broken! This error has been reported to Backtrace."
+    assert dialog_messages[0] == expected_alert, (
+        f"Expected alert '{expected_alert}', got '{dialog_messages[0]}'"
+    )
+    return f"Reproduced alert: '{dialog_messages[0]}'"
+
+
+def tc_099(page, env):
+    login(page, env, user="problem_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    go_to_checkout(page)
+    first_input = page.locator('[data-test="firstName"]')
+    last_input = page.locator('[data-test="lastName"]')
+    zip_input = page.locator('[data-test="postalCode"]')
+
+    first_input.press_sequentially("Ada")
+    last_input.press_sequentially("Lee")
+    zip_input.press_sequentially("600001")
+
+    first_val = first_input.input_value()
+    last_val = last_input.input_value()
+    assert last_val == "", f"Expected Last Name to stay empty due to bug, got '{last_val}'"
+    assert first_val != "Ada", (
+        f"Expected typing in Last Name to overwrite/change First Name from 'Ada', got '{first_val}'"
+    )
+    page.locator('[data-test="continue"]').click()
+    _, err_text = assert_login_error(page, "Error: Last Name is required")
+    return (
+        f"Reproduced bug: Last Name='{last_val}', First Name changed to '{first_val}', "
+        f"error='{err_text}'"
+    )
+
+
+def tc_100(page, env):
+    login(page, env, user="error_user", password="secret_sauce")
+    add_to_cart(page, "Sauce Labs Backpack")
+    open_cart(page)
+    go_to_checkout(page)
+    fill_checkout(page, "Ada", "Lee", "600001")
+    wait_for_overview(page)
+    finish_btn = page.locator('[data-test="finish"]')
+    finish_btn.click()
+    assert "/checkout-step-two.html" in page.url, (
+        f"Expected to stay on /checkout-step-two.html, got '{page.url}'"
+    )
+    assert finish_btn.is_visible(), "Expected Finish button to remain visible"
+    assert page.locator('[data-test="complete-header"]').count() == 0, (
+        "Expected no completion header when Finish is unresponsive"
+    )
+    assert "thank you for your order" not in page.locator("body").inner_text().lower(), (
+        "Expected 'Thank you for your order!' to be absent"
+    )
+    return f"Reproduced bug: stayed on {page.url} with Finish visible and no order confirmation"
