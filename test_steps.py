@@ -18,9 +18,15 @@ def login(page, env, user=None, password=None):
     page.click('[data-test="login-button"]')
 
 
+def wait_for_inventory(page, timeout=5000):
+    """Wait until /inventory.html and its product cards are rendered."""
+    page.wait_for_url("**/inventory.html", timeout=timeout)
+    page.locator('[data-test="inventory-item"]').first.wait_for(state="visible", timeout=timeout)
+
+
 def assert_products_page(page, timeout=5000):
     """Verify navigation to /inventory.html with 'Products' title and 6 product cards."""
-    page.wait_for_url("**/inventory.html", timeout=timeout)
+    wait_for_inventory(page, timeout=timeout)
     assert "/inventory.html" in page.url, f"Expected URL to contain '/inventory.html', got '{page.url}'"
     title_loc = page.locator('[data-test="title"]')
     title_loc.wait_for(state="visible", timeout=timeout)
@@ -34,6 +40,7 @@ def assert_products_page(page, timeout=5000):
 def assert_login_error(page, expected_msg):
     """Verify login error banner is visible and matches expected_msg."""
     err = page.locator('[data-test="error"]')
+    err.wait_for(state="visible", timeout=5000)
     assert err.is_visible(), f"Expected error message '{expected_msg}', but error banner is not visible"
     actual_msg = err.inner_text().strip()
     assert actual_msg == expected_msg, f"Expected error '{expected_msg}', got '{actual_msg}'"
@@ -47,6 +54,7 @@ def parse_price(price_text):
 
 def select_sort(page, label):
     """Select an option by visible label in the inventory sort dropdown."""
+    wait_for_inventory(page)
     page.locator('[data-test="product-sort-container"]').select_option(label=label)
 
 
@@ -59,6 +67,7 @@ def product_card(page, name):
 
 def get_inventory_items(page):
     """Return ordered list of dicts for all product cards on the inventory page."""
+    wait_for_inventory(page)
     cards = page.locator('[data-test="inventory-item"]')
     items = []
     for i in range(cards.count()):
@@ -76,6 +85,7 @@ def get_inventory_items(page):
 
 def add_to_cart(page, name):
     """Click 'Add to cart' on the named product card on the inventory page."""
+    wait_for_inventory(page)
     btn = product_card(page, name).locator("button")
     btn_text = btn.inner_text().strip()
     assert btn_text == "Add to cart", f"Expected 'Add to cart' button for '{name}', got '{btn_text}'"
@@ -84,7 +94,9 @@ def add_to_cart(page, name):
 
 def open_product(page, name):
     """Open a product's detail page by clicking its name on the inventory page."""
+    wait_for_inventory(page)
     product_card(page, name).locator('[data-test="inventory-item-name"]').click()
+    page.locator('[data-test="back-to-products"]').wait_for(state="visible")
 
 
 def get_cart_badge(page):
@@ -122,6 +134,8 @@ def read_cart_items(page):
 def assert_product_detail(page, expected_id, expected_name, expected_price):
     """Verify URL, product name, and price on a product detail page."""
     expected_path = f"/inventory-item.html?id={expected_id}"
+    page.wait_for_url(f"**{expected_path}")
+    page.locator('[data-test="back-to-products"]').wait_for(state="visible")
     assert expected_path in page.url, f"Expected URL containing '{expected_path}', got '{page.url}'"
     name = page.locator('[data-test="inventory-item-name"]').inner_text().strip()
     price_text = page.locator('[data-test="inventory-item-price"]').inner_text().strip()
@@ -391,6 +405,7 @@ def tc_027(page, env):
 
 def tc_028(page, env):
     login(page, env, user="standard_user", password="secret_sauce")
+    wait_for_inventory(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     expected_names = [
         "Sauce Labs Backpack",
@@ -402,6 +417,9 @@ def tc_028(page, env):
     ]
     cards = page.locator('[data-test="inventory-item"]')
     assert cards.count() == 6, f"Expected 6 product cards, got {cards.count()}"
+    page.wait_for_function(
+        "() => { const imgs = document.querySelectorAll('img.inventory_item_img'); return imgs.length === 6 && Array.from(imgs).every(i => i.complete && i.naturalWidth > 0); }"
+    )
 
     srcs = []
     for i, expected_name in enumerate(expected_names):
@@ -586,6 +604,7 @@ def tc_041(page, env):
     add_to_cart(page, "Sauce Labs Backpack")
     open_product(page, "Sauce Labs Backpack")
     remove_btn = page.locator('[data-test="remove"]')
+    remove_btn.wait_for(state="visible")
     add_count = page.locator('[data-test="add-to-cart"]').count()
     assert remove_btn.is_visible() and remove_btn.inner_text().strip() == "Remove", (
         "Expected Remove button on Backpack detail page"
